@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Editor Folder Đề Thi</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root { --primary: #1d4ed8; --bg: #f8fafc; --card: #fff; --border: #cbd5e1; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: #0f172a; }
+    header {
+      background: var(--primary); color: #fff; padding: 14px 24px;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    .container { max-width: 1140px; margin: 20px auto; padding: 0 16px; display: grid; gap: 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .tab-btn {
+      padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border);
+      background: #fff; cursor: pointer; font-weight: 600;
+    }
+    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    input, select, textarea { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
+    textarea { width: 100%; min-height: 76px; }
+    button { padding: 9px 14px; border-radius: 8px; border: 0; background: var(--primary); color: #fff; font-weight: 600; cursor: pointer; }
+    button.secondary { background: #475569; }
+    button.danger { background: #dc2626; }
+    .q-item { border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-top: 12px; background: #fff; }
+    .muted { color: #64748b; font-size: 13px; }
+    a.link-btn { color: #fff; text-decoration: underline; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <div style="font-size:18px;font-weight:700;">Editor — Quản lý Folder & Đề thi</div>
+      <div style="font-size:13px;opacity:.9;" id="syncStatus">Đang kết nối Supabase...</div>
+    </div>
+    <a class="link-btn" href="./student.html" target="_blank">Mở trang Học viên</a>
+  </header>
+
+  <div class="container">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+        <strong>1. Chọn hoặc tạo Folder (VD: Lâm Mạnh Hà)</strong>
+        <div class="row">
+          <input id="newFolderName" placeholder="Tên folder mới..." style="width:190px;" />
+          <button onclick="addFolder()">+ Tạo Folder</button>
+          <button onclick="syncToCloud(true)">Đẩy lên web ngay</button>
+        </div>
+      </div>
+      <div class="tabs" id="folderTabs"></div>
+      <div class="row">
+        <label class="muted">Đổi tên folder:
+          <input id="folderNameInput" style="width:220px;" />
+        </label>
+        <button class="secondary" onclick="renameFolder()">Lưu tên folder</button>
+        <button class="danger" onclick="deleteFolder()">Xóa folder</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+        <strong>2. Đề bên trong folder hiện tại</strong>
+        <button onclick="addExam()">+ Thêm Đề (Đề 1, 2, 3...)</button>
+      </div>
+      <div class="tabs" id="examTabs"></div>
+
+      <div class="row">
+        <input id="examTitle" placeholder="VD: Đề 1" style="width:160px;" />
+        <input id="examDuration" type="number" min="1" value="30" style="width:85px;" /> <span class="muted">phút</span>
+        <input id="examCount" type="number" min="1" value="10" style="width:85px;" /> <span class="muted">câu</span>
+        <select id="examMode">
+          <option value="both">Cho chọn cả 2 chế độ</option>
+          <option value="simulation">Chỉ Thi mô phỏng</option>
+          <option value="study">Chỉ Vừa học vừa ôn</option>
+        </select>
+        <label class="muted"><input type="checkbox" id="examShuffle" checked /> Đảo câu</label>
+        <button class="secondary" onclick="saveExamMeta()">Lưu đề</button>
+        <button class="danger" onclick="deleteExam()">Xóa đề</button>
+      </div>
+
+      <hr style="margin:16px 0;border:0;border-top:1px solid var(--border);" />
+
+      <div class="row">
+        <input type="file" accept="application/pdf" multiple onchange="parsePDFs(event)" />
+        <button class="secondary" onclick="addQuestion()">+ Thêm câu hỏi</button>
+        <span class="muted" id="pdfStatus">Nạp PDF để tách câu vào đề hiện tại.</span>
+      </div>
+      <div id="questionsList"></div>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = 'https://noqdmjtltzyusmigmormo.supabase.co';
+    const SUPABASE_PUBLISHABLE_KEY = 'PASTE_PUBLISHABLE_KEY_HERE';
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+    const STORAGE_KEY = 'LMH_FOLDER_BANK_V1';
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+    let state = defaultState();
+    let currentFolderId = state.folders[0].id;
+    let currentExamId = state.folders[0].exams[0].id;
+    let syncTimer = null;
+
+    function defaultState() {
+      return {
+        folders: [
+          {
+            id: 'folder-lmh',
+            name: 'Lâm Mạnh Hà',
+            exams: [
+              { id: 'exam-1', title: 'Đề 1', durationMin: 30, questionCount: 10, shuffle: true, mode: 'both', questions: [] },
+              { id: 'exam-2', title: 'Đề 2', durationMin: 30, questionCount: 10, shuffle: true, mode: 'both', questions: [] }
+            ]
+          }
+        ]
+      };
+    }
+
+    function setStatus(msg) { document.getElementById('syncStatus').textContent = msg; }
+
+    function normalizeFolders(rawFolders) {
+      if (!Array.isArray(rawFolders) || !rawFolders.length) return defaultState().folders;
+      return rawFolders;
+    }
+
+    async function loadFromCloud() {
+      const { data, error } = await sb.from('quiz_banks').select('exams').eq('id', 'main').single();
+      if (!error && data?.exams) {
+        if (Array.isArray(data.exams.folders)) {
+          state.folders = normalizeFolders(data.exams.folders);
+        } else if (Array.isArray(data.exams)) {
+          state.folders = [{ id: 'folder-lmh', name: data.instructor || 'Lâm Mạnh Hà', exams: data.exams }];
+        }
+        syncSelection();
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        setStatus('Đã đồng bộ từ Supabase');
+      } else {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          try { state = JSON.parse(raw); syncSelection(); } catch {}
+        }
+        setStatus('Đang dùng bản tạm cục bộ');
+      }
+      render();
+    }
+
+    function syncSelection() {
+      if (!state.folders.some(f => f.id === currentFolderId)) currentFolderId = state.folders[0].id;
+      const folder = getFolder();
+      if (!folder.exams.length) {
+        folder.exams.push({ id: 'exam-' + Date.now(), title: 'Đề 1', durationMin: 30, questionCount: 10, shuffle: true, mode: 'both', questions: [] });
+      }
+      if (!folder.exams.some(e => e.id === currentExamId)) currentExamId = folder.exams[0].id;
+    }
+
+    function getFolder() { return state.folders.find(f => f.id === currentFolderId) || state.folders[0]; }
+    function getExam() { const f = getFolder(); return f.exams.find(e => e.id === currentExamId) || f.exams[0]; }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => syncToCloud(false), 600);
+    }
+
+    async function syncToCloud(showAlert = false) {
+      setStatus('Đang đẩy lên Supabase...');
+      const mainFolderName = getFolder()?.name || 'Lâm Mạnh Hà';
+      const { error } = await sb.from('quiz_banks').upsert({
+        id: 'main',
+        instructor: mainFolderName,
+        exams: { folders: state.folders },
+        updated_at: new Date().toISOString()
+      });
+      if (error) {
+        setStatus('Lỗi đồng bộ: ' + error.message);
+        if (showAlert) alert('Lỗi: ' + error.message);
+      } else {
+        setStatus('Đã đẩy folder & đề lên web');
+        if (showAlert) alert('Đã đẩy thành công!');
+      }
+    }
+
+    function addFolder() {
+      const inp = document.getElementById('newFolderName');
+      const name = (inp.value || '').trim();
+      if (!name) return alert('Nhập tên folder trước.');
+      const f = {
+        id: 'folder-' + Date.now(),
+        name,
+        exams: [{ id: 'exam-' + Date.now(), title: 'Đề 1', durationMin: 30, questionCount: 10, shuffle: true, mode: 'both', questions: [] }]
+      };
+      state.folders.push(f);
+      currentFolderId = f.id;
+      currentExamId = f.exams[0].id;
+      inp.value = '';
+      saveState();
+      render();
+    }
+
+    function renameFolder() {
+      const name = (document.getElementById('folderNameInput').value || '').trim();
+      if (!name) return;
+      getFolder().name = name;
+      saveState();
+      render();
+    }
+
+    function deleteFolder() {
+      if (state.folders.length <= 1) return alert('Cần giữ ít nhất 1 folder.');
+      state.folders = state.folders.filter(f => f.id !== currentFolderId);
+      currentFolderId = state.folders[0].id;
+      currentExamId = state.folders[0].exams[0]?.id;
+      syncSelection();
+      saveState();
+      render();
+    }
+
+    function addExam() {
+      const f = getFolder();
+      const idx = f.exams.length + 1;
+      const ex = { id: 'exam-' + Date.now(), title: `Đề ${idx}`, durationMin: 30, questionCount: 10, shuffle: true, mode: 'both', questions: [] };
+      f.exams.push(ex);
+      currentExamId = ex.id;
+      saveState();
+      render();
+    }
+
+    function deleteExam() {
+      const f = getFolder();
+      if (f.exams.length <= 1) return alert('Folder cần ít nhất 1 đề.');
+      f.exams = f.exams.filter(e => e.id !== currentExamId);
+      currentExamId = f.exams[0].id;
+      saveState();
+      render();
+    }
+
+    function saveExamMeta() {
+      const ex = getExam();
+      ex.title = (document.getElementById('examTitle').value || 'Đề mới').trim();
+      ex.durationMin = Math.max(1, Number(document.getElementById('examDuration').value) || 30);
+      ex.questionCount = Math.max(1, Number(document.getElementById('examCount').value) || 10);
+      ex.mode = document.getElementById('examMode').value;
+      ex.shuffle = document.getElementById('examShuffle').checked;
+      saveState();
+      render();
+    }
+
+    function addQuestion(qData = null) {
+      const ex = getExam();
+      ex.questions.push(qData || {
+        id: 'q-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        type: 'mcq', text: '', options: ['Đáp án A', 'Đáp án B', 'Đáp án C', 'Đáp án D'], answer: 0, explanation: ''
+      });
+      saveState();
+      renderQuestions();
+    }
+
+    function updateQuestion(qId, field, value) {
+      const q = getExam().questions.find(item => item.id === qId);
+      if (q) { q[field] = value; saveState(); }
+    }
+
+    function updateOption(qId, idx, value) {
+      const q = getExam().questions.find(item => item.id === qId);
+      if (q) { q.options[idx] = value; saveState(); }
+    }
+
+    function deleteQuestion(qId) {
+      const ex = getExam();
+      ex.questions = ex.questions.filter(item => item.id !== qId);
+      saveState();
+      renderQuestions();
+    }
+
+    async function parsePDFs(e) {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      const status = document.getElementById('pdfStatus');
+      status.textContent = `Đang đọc ${files.length} PDF...`;
+      let added = 0;
+      for (const file of files) {
+        const buf = await file.arrayBuffer();
+        const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+        let text = '';
+        for (let p = 1; p <= pdf.numPages; p++) {
+          const page = await pdf.getPage(p);
+          const c = await page.getTextContent();
+          text += c.items.map(it => it.str).join(' ') + '\n';
+        }
+        const chunks = text.split(/(?=\b(?:Câu|Bài)\s*\d+[:.)])/i).map(s => s.trim()).filter(s => s.length > 20);
+        for (const chunk of chunks.slice(0, 30)) {
+          addQuestion({
+            id: 'q-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+            type: 'mcq', text: chunk.slice(0, 300), options: ['A', 'B', 'C', 'D'], answer: 0, explanation: `Từ ${file.name}`
+          });
+          added++;
+        }
+      }
+      status.textContent = `Đã thêm ${added} câu vào ${getExam().title}.`;
+    }
+
+    function render() {
+      syncSelection();
+      const folder = getFolder();
+      const exam = getExam();
+
+      document.getElementById('folderTabs').innerHTML = state.folders.map(f => `
+        <button class="tab-btn ${f.id === folder.id ? 'active' : ''}" onclick="currentFolderId='${f.id}'; currentExamId=''; render();">
+          📁 ${f.name} (${f.exams.length} đề)
+        </button>
+      `).join('');
+      document.getElementById('folderNameInput').value = folder.name;
+
+      document.getElementById('examTabs').innerHTML = folder.exams.map(ex => `
+        <button class="tab-btn ${ex.id === exam.id ? 'active' : ''}" onclick="currentExamId='${ex.id}'; render();">
+          ${ex.title} (${ex.questions.length} câu)
+        </button>
+      `).join('');
+
+      document.getElementById('examTitle').value = exam.title;
+      document.getElementById('examDuration').value = exam.durationMin;
+      document.getElementById('examCount').value = exam.questionCount;
+      document.getElementById('examMode').value = exam.mode;
+      document.getElementById('examShuffle').checked = !!exam.shuffle;
+      renderQuestions();
+    }
+
+    function renderQuestions() {
+      const ex = getExam();
+      const wrap = document.getElementById('questionsList');
+      if (!ex.questions.length) {
+        wrap.innerHTML = `<p class="muted" style="margin-top:12px;">Chưa có câu hỏi trong ${ex.title}.</p>`;
+        return;
+      }
+      wrap.innerHTML = ex.questions.map((q, i) => `
+        <div class="q-item">
+          <div class="row" style="justify-content:space-between;">
+            <strong>Câu ${i + 1}</strong>
+            <select onchange="updateQuestion('${q.id}','type',this.value);renderQuestions();">
+              <option value="mcq" ${q.type === 'mcq' ? 'selected' : ''}>Trắc nghiệm 4 đáp án</option>
+              <option value="tf" ${q.type === 'tf' ? 'selected' : ''}>Đúng / Sai</option>
+            </select>
+            <button class="danger" onclick="deleteQuestion('${q.id}')">Xóa</button>
+          </div>
+          <textarea style="margin-top:8px;" oninput="updateQuestion('${q.id}','text',this.value)">${q.text || ''}</textarea>
+          ${q.type === 'mcq' ? `
+            <div class="row" style="margin-top:8px;">
+              ${[0,1,2,3].map(idx => `<input style="flex:1 1 200px;" value="${q.options?.[idx] || ''}" oninput="updateOption('${q.id}',${idx},this.value)" placeholder="Đáp án ${['A','B','C','D'][idx]}" />`).join('')}
+            </div>
+            <div class="row" style="margin-top:8px;">
+              <label class="muted">Đáp án đúng:
+                <select onchange="updateQuestion('${q.id}','answer',Number(this.value))">
+                  ${[0,1,2,3].map(idx => `<option value="${idx}" ${q.answer === idx ? 'selected' : ''}>${['A','B','C','D'][idx]}</option>`).join('')}
+                </select>
+              </label>
+            </div>
+          ` : `
+            <div class="row" style="margin-top:8px;">
+              <label class="muted">Đáp án đúng:
+                <select onchange="updateQuestion('${q.id}','answer',Number(this.value))">
+                  <option value="0" ${q.answer === 0 ? 'selected' : ''}>Đúng</option>
+                  <option value="1" ${q.answer === 1 ? 'selected' : ''}>Sai</option>
+                </select>
+              </label>
+            </div>
+          `}
+          <input style="width:100%;margin-top:8px;" value="${q.explanation || ''}" oninput="updateQuestion('${q.id}','explanation',this.value)" placeholder="Giải thích" />
+        </div>
+      `).join('');
+    }
+
+    loadFromCloud();
+  </script>
+</body>
+</html>

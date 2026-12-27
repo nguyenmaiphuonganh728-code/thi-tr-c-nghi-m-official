@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phòng Thi Theo Folder</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    :root { --primary: #1d4ed8; --bg: #f8fafc; --card: #fff; --border: #cbd5e1; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: #0f172a; }
+    header {
+      background: var(--primary); color: #fff; padding: 16px 24px;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    }
+    .container { max-width: 980px; margin: 24px auto; padding: 0 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; margin-bottom: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; }
+    .tile {
+      border: 1px solid var(--border); border-radius: 12px; padding: 16px; background: #fff;
+      cursor: pointer; display: flex; flex-direction: column; gap: 6px;
+    }
+    .tile.active { border-color: var(--primary); box-shadow: 0 0 0 2px rgba(29,78,216,.15); }
+    button { padding: 9px 14px; border-radius: 8px; border: 0; background: var(--primary); color: #fff; font-weight: 600; cursor: pointer; }
+    button.secondary { background: #475569; }
+    .opt-btn { display: block; width: 100%; text-align: left; margin-top: 8px; background: #fff; color: #0f172a; border: 1px solid var(--border); }
+    .opt-btn.correct { background: #dcfce7; border-color: #16a34a; }
+    .opt-btn.wrong { background: #fee2e2; border-color: #dc2626; }
+    .muted { color: #64748b; font-size: 13px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <div style="font-size:20px;font-weight:800;" id="headerTitle">Phòng Thi Trắc Nghiệm</div>
+      <div style="font-size:13px;color:#dbeafe;" id="liveStatus">Đang đồng bộ...</div>
+    </div>
+    <button class="secondary" onclick="loadCloudBank()">Tải lại</button>
+  </header>
+
+  <div class="container">
+    <div class="card" id="foldersView">
+      <h2 style="margin:0 0 4px;">Chọn Folder</h2>
+      <div class="muted">Nhấn vào folder (ví dụ: Lâm Mạnh Hà) để xem các đề bên trong.</div>
+      <div class="grid" id="folderGrid"></div>
+    </div>
+
+    <div class="card" id="examsView" style="display:none;">
+      <div class="row" style="justify-content:space-between;">
+        <h2 style="margin:0;" id="currentFolderTitle">Folder</h2>
+        <button class="secondary" onclick="backToFolders()">← Đổi folder</button>
+      </div>
+      <div class="grid" id="examGrid"></div>
+      <div class="row" style="margin-top:18px;">
+        <select id="modeSelect" style="padding:9px 12px;border-radius:8px;border:1px solid var(--border);">
+          <option value="simulation">Thi mô phỏng</option>
+          <option value="study">Vừa học vừa ôn</option>
+        </select>
+        <button onclick="startExam()">Bắt đầu làm bài</button>
+      </div>
+    </div>
+
+    <div class="card" id="quizView" style="display:none;">
+      <div class="row" style="justify-content:space-between;">
+        <strong id="activeExamTitle">Đề 1</strong>
+        <strong id="timerBox">00:00</strong>
+      </div>
+      <div id="questionsContainer" style="margin-top:12px;"></div>
+      <div class="row" style="margin-top:18px;">
+        <button onclick="submitExam()">Nộp bài</button>
+        <button class="secondary" onclick="backToExams()">Quay lại danh sách đề</button>
+      </div>
+      <div id="resultBox" style="margin-top:14px;"></div>
+    </div>
+  </div>
+
+  <script>
+    const SUPABASE_URL = 'https://noqdmjtltzyusmigmormo.supabase.co';
+    const SUPABASE_PUBLISHABLE_KEY = 'PASTE_PUBLISHABLE_KEY_HERE';
+    const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+
+    let folders = [];
+    let selectedFolderId = null;
+    let selectedExamId = null;
+    let activeQuestions = [];
+    let userAnswers = {};
+    let timerInterval = null;
+    let remainingSec = 0;
+    let currentMode = 'simulation';
+
+    async function loadCloudBank() {
+      document.getElementById('liveStatus').textContent = 'Đang tải folder & đề...';
+      const { data, error } = await sb.from('quiz_banks').select('instructor, exams').eq('id', 'main').single();
+      if (error || !data) {
+        document.getElementById('liveStatus').textContent = 'Chưa tải được dữ liệu';
+        return;
+      }
+      if (Array.isArray(data.exams?.folders)) {
+        folders = data.exams.folders;
+      } else if (Array.isArray(data.exams)) {
+        folders = [{ id: 'folder-lmh', name: data.instructor || 'Lâm Mạnh Hà', exams: data.exams }];
+      } else {
+        folders = [];
+      }
+      document.getElementById('liveStatus').textContent = 'Đã đồng bộ trực tiếp với Editor';
+      renderFolders();
+      if (selectedFolderId && document.getElementById('examsView').style.display !== 'none') {
+        renderExams();
+      }
+    }
+
+    function renderFolders() {
+      const wrap = document.getElementById('folderGrid');
+      if (!folders.length) {
+        wrap.innerHTML = '<div class="muted">Chưa có folder nào.</div>';
+        return;
+      }
+      wrap.innerHTML = folders.map(f => `
+        <div class="tile" onclick="openFolder('${f.id}')">
+          <strong style="font-size:16px;">📁 ${f.name}</strong>
+          <span class="muted">${(f.exams || []).length} đề thi</span>
+        </div>
+      `).join('');
+    }
+
+    function openFolder(folderId) {
+      selectedFolderId = folderId;
+      const folder = folders.find(f => f.id === folderId);
+      if (!folder) return;
+      selectedExamId = folder.exams?.[0]?.id || null;
+      document.getElementById('headerTitle').textContent = folder.name;
+      document.getElementById('currentFolderTitle').textContent = `📁 ${folder.name}`;
+      document.getElementById('foldersView').style.display = 'none';
+      document.getElementById('examsView').style.display = 'block';
+      document.getElementById('quizView').style.display = 'none';
+      renderExams();
+    }
+
+    function renderExams() {
+      const folder = folders.find(f => f.id === selectedFolderId);
+      if (!folder) return;
+      const exams = folder.exams || [];
+      document.getElementById('examGrid').innerHTML = exams.map(ex => `
+        <div class="tile ${ex.id === selectedExamId ? 'active' : ''}" onclick="selectedExamId='${ex.id}'; renderExams();">
+          <strong>${ex.title}</strong>
+          <span class="muted">${(ex.questions || []).length} câu · ${ex.durationMin || 30} phút</span>
+        </div>
+      `).join('');
+    }
+
+    function backToFolders() {
+      document.getElementById('headerTitle').textContent = 'Phòng Thi Trắc Nghiệm';
+      document.getElementById('examsView').style.display = 'none';
+      document.getElementById('foldersView').style.display = 'block';
+    }
+
+    function backToExams() {
+      clearInterval(timerInterval);
+      document.getElementById('quizView').style.display = 'none';
+      document.getElementById('examsView').style.display = 'block';
+    }
+
+    function shuffleArr(arr) {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    function startExam() {
+      const folder = folders.find(f => f.id === selectedFolderId);
+      const exam = folder?.exams?.find(e => e.id === selectedExamId);
+      if (!exam || !exam.questions?.length) return alert('Đề này chưa có câu hỏi.');
+      currentMode = document.getElementById('modeSelect').value;
+      const pool = exam.shuffle ? shuffleArr(exam.questions) : [...exam.questions];
+      activeQuestions = pool.slice(0, exam.questionCount || pool.length);
+      userAnswers = {};
+      remainingSec = (exam.durationMin || 30) * 60;
+
+      document.getElementById('examsView').style.display = 'none';
+      document.getElementById('quizView').style.display = 'block';
+      document.getElementById('activeExamTitle').textContent = `${folder.name} — ${exam.title}`;
+      document.getElementById('resultBox').innerHTML = '';
+      renderQuiz();
+
+      clearInterval(timerInterval);
+      timerInterval = setInterval(() => {
+        remainingSec--;
+        const m = String(Math.floor(Math.max(0, remainingSec) / 60)).padStart(2, '0');
+        const s = String(Math.max(0, remainingSec) % 60).padStart(2, '0');
+        document.getElementById('timerBox').textContent = `${m}:${s}`;
+        if (remainingSec <= 0) { clearInterval(timerInterval); submitExam(); }
+      }, 1000);
+    }
+
+    function pickAnswer(qIdx, ansIdx) { userAnswers[qIdx] = ansIdx; renderQuiz(); }
+
+    function renderQuiz() {
+      document.getElementById('questionsContainer').innerHTML = activeQuestions.map((q, i) => {
+        const opts = q.type === 'tf' ? ['Đúng', 'Sai'] : (q.options || []);
+        const picked = userAnswers[i];
+        return `
+          <div class="card" style="margin-bottom:12px;">
+            <strong>Câu ${i + 1}:</strong> ${q.text || ''}
+            ${opts.map((opt, idx) => {
+              let cls = 'opt-btn';
+              if (currentMode === 'study' && picked !== undefined) {
+                if (idx === q.answer) cls += ' correct';
+                else if (idx === picked) cls += ' wrong';
+              }
+              return `<button class="${cls}" onclick="pickAnswer(${i},${idx})">${opt}</button>`;
+            }).join('')}
+            ${currentMode === 'study' && picked !== undefined ? `<div class="muted" style="margin-top:8px;">Giải thích: ${q.explanation || 'Chưa có.'}</div>` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function submitExam() {
+      clearInterval(timerInterval);
+      let correct = 0;
+      activeQuestions.forEach((q, i) => { if (userAnswers[i] === q.answer) correct++; });
+      document.getElementById('resultBox').innerHTML = `<div class="card" style="background:#eff6ff;"><strong>Kết quả: ${correct}/${activeQuestions.length} câu đúng</strong></div>`;
+    }
+
+    loadCloudBank();
+    sb.channel('quiz-bank-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'quiz_banks', filter: 'id=eq.main' }, () => loadCloudBank())
+      .subscribe();
+  </script>
+</body>
+</html>
