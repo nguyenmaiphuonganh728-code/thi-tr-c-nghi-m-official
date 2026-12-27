@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phòng Thi Trắc Nghiệm — Học Viên</title>
+  <style>
+    :root {
+      --primary: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --ok-bg: #dcfce7;
+      --ok-text: #166534;
+      --err-bg: #fee2e2;
+      --err-text: #991b1b;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
+    header {
+      background: var(--card); border-bottom: 1px solid var(--border);
+      padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    }
+    .title { font-weight: 700; font-size: 18px; color: var(--primary); }
+    .timer { font-weight: 700; padding: 6px 12px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); }
+    .wrap { max-width: 1100px; margin: 24px auto; padding: 0 16px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 20px; }
+    .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+    @media (max-width: 700px) { .modes { grid-template-columns: 1fr; } }
+    .mode-card {
+      border: 2px solid var(--border); border-radius: 12px; padding: 16px; cursor: pointer; background: #fff;
+    }
+    .mode-card.active { border-color: var(--primary); background: var(--primary-soft); }
+    button {
+      font: inherit; border-radius: 8px; border: 1px solid var(--border);
+      padding: 10px 16px; cursor: pointer; font-weight: 600; background: #fff;
+    }
+    button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .exam-grid { display: grid; grid-template-columns: 1fr 260px; gap: 20px; }
+    @media (max-width: 860px) { .exam-grid { grid-template-columns: 1fr; } }
+    .opt-btn {
+      width: 100%; text-align: left; padding: 12px 14px; margin-bottom: 8px;
+      display: flex; gap: 10px; align-items: flex-start;
+    }
+    .opt-btn.selected { border-color: var(--primary); background: var(--primary-soft); }
+    .opt-btn.correct { border-color: #16a34a; background: var(--ok-bg); color: var(--ok-text); }
+    .opt-btn.wrong { border-color: #dc2626; background: var(--err-bg); color: var(--err-text); }
+    .explain { margin-top: 12px; padding: 12px 14px; border-radius: 10px; background: #f1f5f9; border-left: 4px solid var(--primary); }
+    .nav-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+    .nav-btn { padding: 8px 0; text-align: center; font-size: 13px; }
+    .nav-btn.done { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .nav-btn.current { outline: 2px solid var(--primary); outline-offset: 1px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title" id="headerTitle">Phòng Thi Trắc Nghiệm</div>
+    <div class="timer hidden" id="timerBox">00:00</div>
+  </header>
+
+  <div class="wrap">
+    <!-- Màn hình chọn chế độ -->
+    <section id="lobby" class="card">
+      <h2 style="margin:0 0 6px;">Chọn cách làm bài</h2>
+      <p style="margin:0; color:var(--muted);" id="metaSummary">Đang tải bộ đề...</p>
+
+      <div class="modes">
+        <div class="mode-card active" data-mode="simulation">
+          <strong>1. Thi mô phỏng</strong>
+          <p style="margin:6px 0 0; font-size:14px; color:var(--muted);">
+            Khi chọn đáp án <strong>không hiện đáp án đúng hay giải thích</strong>. Chỉ chấm điểm và mở giải thích sau khi nộp bài hoặc hết giờ.
+          </p>
+        </div>
+        <div class="mode-card" data-mode="study">
+          <strong>2. Vừa học vừa ôn</strong>
+          <p style="margin:6px 0 0; font-size:14px; color:var(--muted);">
+            Bấm chọn đáp án xong sẽ <strong>hiện đúng/sai và giải thích ngay lập tức</strong> để ôn tập.
+          </p>
+        </div>
+      </div>
+
+      <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <button class="primary" id="startBtn">Bắt đầu làm bài</button>
+        <button id="loadJsonBtn">Nhập file JSON đề</button>
+        <input type="file" id="jsonInput" accept="application/json" hidden />
+      </div>
+    </section>
+
+    <!-- Khu vực làm bài -->
+    <section id="examView" class="exam-grid hidden">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; color:var(--muted); font-size:13px; margin-bottom:8px;">
+          <span id="qProgress">Câu 1 / 1</span>
+          <span id="modeBadge"></span>
+        </div>
+        <h3 id="qPrompt" style="margin:0 0 14px; line-height:1.45;"></h3>
+        <div id="optionsBox"></div>
+        <div id="explainBox" class="explain hidden"></div>
+
+        <div style="display:flex; justify-content:space-between; margin-top:16px; gap:8px;">
+          <button id="prevBtn">Câu trước</button>
+          <div style="display:flex; gap:8px;">
+            <button id="nextBtn">Câu tiếp</button>
+            <button class="primary" id="submitBtn">Nộp bài</button>
+          </div>
+        </div>
+      </div>
+
+      <aside class="card">
+        <h3 style="margin:0 0 10px; font-size:15px;">Danh sách câu</h3>
+        <div class="nav-grid" id="navGrid"></div>
+      </aside>
+    </section>
+
+    <!-- Kết quả -->
+    <section id="resultView" class="card hidden">
+      <h2 style="margin:0 0 8px;">Kết quả bài làm</h2>
+      <p id="scoreText" style="font-size:18px; font-weight:700; color:var(--primary);"></p>
+      <div id="reviewList"></div>
+      <button class="primary" id="backLobbyBtn" style="margin-top:14px;">Quay lại chọn chế độ</button>
+    </section>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "QUIZ_STUDIO_PUBLISHED_BUNDLE_V1";
+    let bundle = null;
+    let mode = "simulation";
+    let sessionQuestions = [];
+    let answers = {}; // qIndex -> chosenIndex
+    let currentIdx = 0;
+    let timerId = null;
+    let remainingSec = 0;
+
+    const $ = (id) => document.getElementById(id);
+
+    function shuffleArray(arr) {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function loadBundle(data) {
+      bundle = data;
+      if (data.theme?.primary) document.documentElement.style.setProperty("--primary", data.theme.primary);
+      if (data.theme?.bg) document.documentElement.style.setProperty("--bg", data.theme.bg);
+      $("headerTitle").textContent = data.title || "Phòng Thi Trắc Nghiệm";
+      const total = data.questions?.length || 0;
+      const limit = data.config?.questionCount > 0 ? Math.min(data.config.questionCount, total) : total;
+      const mins = data.config?.durationMinutes || 30;
+      $("metaSummary").textContent = `${total} câu trong kho · Sẽ lấy ${limit} câu · Thời gian ${mins} phút · Trộn câu: ${data.config?.shuffleQuestions ? "Bật" : "Tắt"}`;
+    }
+
+    document.querySelectorAll(".mode-card").forEach((card) => {
+      card.addEventListener("click", () => {
+        document.querySelectorAll(".mode-card").forEach((c) => c.classList.remove("active"));
+        card.classList.add("active");
+        mode = card.dataset.mode;
+      });
+    });
+
+    $("loadJsonBtn").addEventListener("click", () => $("jsonInput").click());
+    $("jsonInput").addEventListener("change", async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const data = JSON.parse(await f.text());
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      loadBundle(data);
+    });
+
+    $("startBtn").addEventListener("click", () => {
+      if (!bundle || !Array.isArray(bundle.questions) || !bundle.questions.length) {
+        alert("Chưa có bộ đề nào được xuất bản. Hãy mở editor.html để nạp PDF và xuất bản.");
+        return;
+      }
+      let pool = bundle.questions.map((q, idx) => {
+        const baseOpts = (q.options || []).map((text, origIdx) => ({ text, origIdx }));
+        const finalOpts = bundle.config?.shuffleOptions && q.type !== "tf" ? shuffleArray(baseOpts) : baseOpts;
+        return {
+          ...q,
+          _origIndex: idx,
+          _displayOpts: finalOpts
+        };
+      });
+
+      if (bundle.config?.shuffleQuestions) pool = shuffleArray(pool);
+      const limit = bundle.config?.questionCount > 0 ? Math.min(bundle.config.questionCount, pool.length) : pool.length;
+      sessionQuestions = pool.slice(0, limit);
+      answers = {};
+      currentIdx = 0;
+
+      $("lobby").classList.add("hidden");
+      $("resultView").classList.add("hidden");
+      $("examView").classList.remove("hidden");
+      $("modeBadge").textContent = mode === "simulation" ? "Chế độ: Thi mô phỏng" : "Chế độ: Vừa học vừa ôn";
+
+      remainingSec = (bundle.config?.durationMinutes || 30) * 60;
+      $("timerBox").classList.remove("hidden");
+      updateTimer();
+      clearInterval(timerId);
+      timerId = setInterval(() => {
+        remainingSec--;
+        updateTimer();
+        if (remainingSec <= 0) submitExam();
+      }, 1000);
+
+      renderQuestion();
+      renderNav();
+    });
+
+    function updateTimer() {
+      const m = String(Math.floor(Math.max(0, remainingSec) / 60)).padStart(2, "0");
+      const s = String(Math.max(0, remainingSec) % 60).padStart(2, "0");
+      $("timerBox").textContent = `${m}:${s}`;
+    }
+
+    function renderQuestion() {
+      const q = sessionQuestions[currentIdx];
+      $("qProgress").textContent = `Câu ${currentIdx + 1} / ${sessionQuestions.length}`;
+      $("qPrompt").textContent = q.prompt || "(Câu hỏi trống)";
+      const chosen = answers[currentIdx];
+      const box = $("optionsBox");
+      box.innerHTML = "";
+
+      const labels = ["A", "B", "C", "D"];
+      q._displayOpts.forEach((opt, dIdx) => {
+        const btn = document.createElement("button");
+        btn.className = "opt-btn";
+        if (chosen === dIdx) btn.classList.add("selected");
+
+        // Chỉ ở chế độ "Vừa học vừa ôn" mới tô đúng/sai ngay khi chọn
+        if (mode === "study" && chosen !== undefined) {
+          if (opt.origIdx === q.correctIndex) btn.classList.add("correct");
+          else if (chosen === dIdx) btn.classList.add("wrong");
+        }
+
+        btn.innerHTML = `<strong>${q.type === "tf" ? "" : labels[dIdx] + "."}</strong> <span>${escapeHtml(opt.text)}</span>`;
+        btn.addEventListener("click", () => {
+          answers[currentIdx] = dIdx;
+          renderQuestion();
+          renderNav();
+        });
+        box.appendChild(btn);
+      });
+
+      const exp = $("explainBox");
+      if (mode === "study" && chosen !== undefined) {
+        const chosenOpt = q._displayOpts[chosen];
+        const isCorrect = chosenOpt && chosenOpt.origIdx === q.correctIndex;
+        exp.classList.remove("hidden");
+        exp.innerHTML = `<strong>${isCorrect ? "Chính xác!" : "Chưa đúng."}</strong> ${escapeHtml(q.explanation || "Chưa có giải thích cho câu này.")}`;
+      } else {
+        exp.classList.add("hidden");
+      }
+
+      $("prevBtn").disabled = currentIdx === 0;
+      $("nextBtn").disabled = currentIdx === sessionQuestions.length - 1;
+    }
+
+    function renderNav() {
+      const nav = $("navGrid");
+      nav.innerHTML = "";
+      sessionQuestions.forEach((_, i) => {
+        const b = document.createElement("button");
+        b.className = "nav-btn";
+        if (answers[i] !== undefined) b.classList.add("done");
+        if (i === currentIdx) b.classList.add("current");
+        b.textContent = i + 1;
+        b.addEventListener("click", () => { currentIdx = i; renderQuestion(); renderNav(); });
+        nav.appendChild(b);
+      });
+    }
+
+    $("prevBtn").addEventListener("click", () => { if (currentIdx > 0) { currentIdx--; renderQuestion(); renderNav(); } });
+    $("nextBtn").addEventListener("click", () => { if (currentIdx < sessionQuestions.length - 1) { currentIdx++; renderQuestion(); renderNav(); } });
+    $("submitBtn").addEventListener("click", submitExam);
+
+    function submitExam() {
+      clearInterval(timerId);
+      $("timerBox").classList.add("hidden");
+      $("examView").classList.add("hidden");
+      $("resultView").classList.remove("hidden");
+
+      let correctCount = 0;
+      const list = $("reviewList");
+      list.innerHTML = "";
+
+      sessionQuestions.forEach((q, i) => {
+        const chosen = answers[i];
+        const chosenOpt = chosen !== undefined ? q._displayOpts[chosen] : null;
+        const ok = chosenOpt && chosenOpt.origIdx === q.correctIndex;
+        if (ok) correctCount++;
+
+        const rightOpt = q._displayOpts.find((o) => o.origIdx === q.correctIndex);
+        const item = document.createElement("div");
+        item.style.cssText = "border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;";
+        item.innerHTML = `
+          <div><strong>Câu ${i + 1}:</strong> ${escapeHtml(q.prompt)} — <span style="color:${ok ? "#166534" : "#991b1b"};font-weight:700;">${ok ? "Đúng" : "Sai"}</span></div>
+          <div style="font-size:13px;color:var(--muted);margin-top:4px;">Bạn chọn: ${escapeHtml(chosenOpt?.text || "(Chưa chọn)")} · Đáp án đúng: ${escapeHtml(rightOpt?.text || "")}</div>
+          <div class="explain" style="margin-top:8px;">${escapeHtml(q.explanation || "Không có giải thích.")}</div>
+        `;
+        list.appendChild(item);
+      });
+
+      $("scoreText").textContent = `Điểm: ${correctCount} / ${sessionQuestions.length}`;
+    }
+
+    $("backLobbyBtn").addEventListener("click", () => {
+      $("resultView").classList.add("hidden");
+      $("lobby").classList.remove("hidden");
+    });
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      try { loadBundle(JSON.parse(saved)); } catch {}
+    } else {
+      $("metaSummary").textContent = "Chưa có bộ đề xuất bản trong trình duyệt. Mở editor.html hoặc nhập file JSON.";
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Editor Chính — Quản Lý & Xuất Bản Đề Trắc Nghiệm</title>
+  <style>
+    :root {
+      --primary: #1d4ed8;
+      --primary-soft: #eff6ff;
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --ok: #15803d;
+      --err: #b91c1c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand { font-weight: 700; font-size: 18px; color: var(--primary); }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    button, input, select, textarea {
+      font: inherit;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    button {
+      padding: 8px 14px;
+      cursor: pointer;
+      background: var(--card);
+      color: var(--text);
+      font-weight: 600;
+    }
+    button.primary {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    button.danger { color: var(--err); border-color: #fecaca; background: #fef2f2; }
+    .container {
+      max-width: 1240px;
+      margin: 20px auto;
+      padding: 0 16px 48px;
+      display: grid;
+      grid-template-columns: 360px 1fr;
+      gap: 20px;
+    }
+    @media (max-width: 900px) { .container { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      margin-bottom: 16px;
+    }
+    h2 { margin: 0 0 12px; font-size: 16px; }
+    label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+    input[type="number"], input[type="text"], select, textarea {
+      width: 100%;
+      padding: 8px 10px;
+      background: #fff;
+    }
+    textarea { min-height: 90px; resize: vertical; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .check { display: flex; gap: 8px; align-items: center; margin-top: 10px; font-size: 14px; color: var(--text); }
+    .q-item {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      margin-bottom: 12px;
+      background: #fff;
+    }
+    .q-meta { font-size: 12px; color: var(--muted); margin-bottom: 6px; display: flex; justify-content: space-between; gap: 8px; }
+    .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0; }
+    @media (max-width: 640px) { .opts { grid-template-columns: 1fr; } }
+    .status { font-size: 13px; padding: 10px 12px; border-radius: 8px; background: var(--primary-soft); color: var(--primary); margin-top: 10px; }
+    .status.err { background: #fef2f2; color: var(--err); }
+    .raw-box { font-family: ui-monospace, monospace; font-size: 12px; max-height: 180px; overflow: auto; background: #0f172a; color: #e2e8f0; padding: 10px; border-radius: 8px; white-space: pre-wrap; }
+    .badge { padding: 2px 8px; border-radius: 999px; font-size: 11px; background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+  </style>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">Editor Chính — Studio Đề Trắc Nghiệm</div>
+    <div class="toolbar">
+      <button class="primary" id="publishBtn">Xuất bản cho Học viên</button>
+      <button id="exportJsonBtn">Xuất JSON</button>
+      <button id="importJsonBtn">Nhập JSON</button>
+      <input type="file" id="jsonFileInput" accept="application/json" hidden />
+      <a href="student.html" target="_blank"><button type="button">Mở trang Học viên</button></a>
+    </div>
+  </header>
+
+  <div class="container">
+    <aside>
+      <div class="card">
+        <h2>1. Nạp nhiều file PDF</h2>
+        <input type="file" id="pdfInput" accept="application/pdf" multiple />
+        <div id="uploadStatus" class="status">Chưa có file PDF nào được nạp.</div>
+        <label>Văn bản trích xuất thô (kiểm tra trước khi tách câu)</label>
+        <div id="rawTextBox" class="raw-box">(Trống)</div>
+        <div style="margin-top:10px; display:flex; gap:8px;">
+          <button class="primary" id="parseBtn">Chuyển sang Trắc nghiệm / Đúng-Sai</button>
+          <button id="addManualBtn">+ Thêm câu</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>2. Cấu hình phòng thi cho Học viên</h2>
+        <label>Tên bộ đề</label>
+        <input type="text" id="examTitle" value="Bộ đề ôn tập" />
+        <div class="row">
+          <div>
+            <label>Số câu hỏi (0 = tất cả)</label>
+            <input type="number" id="questionCount" min="0" value="0" />
+          </div>
+          <div>
+            <label>Thời gian (phút)</label>
+            <input type="number" id="durationMinutes" min="1" value="30" />
+          </div>
+        </div>
+        <label class="check"><input type="checkbox" id="shuffleQuestions" checked /> Cho phép trộn thứ tự câu hỏi</label>
+        <label class="check"><input type="checkbox" id="shuffleOptions" /> Đảo thứ tự đáp án A/B/C/D</label>
+      </div>
+
+      <div class="card">
+        <h2>3. Tùy chọn màu sắc chung</h2>
+        <div class="row">
+          <div>
+            <label>Màu chủ đạo</label>
+            <input type="color" id="primaryColor" value="#1d4ed8" style="width:100%;height:38px;" />
+          </div>
+          <div>
+            <label>Màu nền</label>
+            <input type="color" id="bgColor" value="#f8fafc" style="width:100%;height:38px;" />
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <main>
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+          <h2 style="margin:0;">Danh sách câu hỏi (<span id="qCountLabel">0</span>)</h2>
+          <button class="danger" id="clearAllBtn">Xóa tất cả</button>
+        </div>
+        <div id="questionList"></div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "QUIZ_STUDIO_PUBLISHED_BUNDLE_V1";
+    const pdfjsLib = window["pdfjs-dist/build/pdf"];
+    if (pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc =
+        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    }
+
+    let extractedChunks = [];
+    let questions = [];
+
+    const $ = (id) => document.getElementById(id);
+
+    function applyTheme() {
+      const primary = $("primaryColor").value;
+      const bg = $("bgColor").value;
+      document.documentElement.style.setProperty("--primary", primary);
+      document.documentElement.style.setProperty("--bg", bg);
+    }
+
+    function setStatus(msg, isErr = false) {
+      const el = $("uploadStatus");
+      el.textContent = msg;
+      el.className = isErr ? "status err" : "status";
+    }
+
+    async function extractPdfText(file) {
+      const buf = await file.arrayBuffer();
+      const doc = await pdfjsLib.getDocument({ data: buf }).promise;
+      let full = "";
+      for (let p = 1; p <= doc.numPages; p++) {
+        const page = await doc.getPage(p);
+        const content = await page.getTextContent();
+        const text = content.items.map((it) => it.str).join(" ").replace(/\s+/g, " ").trim();
+        if (text) full += `\n[Nguồn: ${file.name} | Trang ${p}]\n${text}\n`;
+      }
+      return full.trim();
+    }
+
+    $("pdfInput").addEventListener("change", async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      if (!pdfjsLib) {
+        setStatus("Không tải được PDF.js. Hãy kiểm tra mạng hoặc nhập JSON.", true);
+        return;
+      }
+      extractedChunks = [];
+      for (const f of files) {
+        try {
+          setStatus(`Đang đọc ${f.name}...`);
+          const txt = await extractPdfText(f);
+          if (!txt) {
+            setStatus(`File "${f.name}" không có text (có thể là PDF scan ảnh). Bỏ qua để tránh tạo câu hỏi sai.`, true);
+            continue;
+          }
+          extractedChunks.push({ fileName: f.name, text: txt });
+        } catch (err) {
+          setStatus(`Lỗi đọc ${f.name}: ${err.message}`, true);
+        }
+      }
+      const combined = extractedChunks.map((c) => c.text).join("\n\n");
+      $("rawTextBox").textContent = combined || "(Không trích xuất được text từ PDF)";
+      if (extractedChunks.length) {
+        setStatus(`Đã đọc ${extractedChunks.length}/${files.length} file PDF. Bấm "Chuyển sang Trắc nghiệm / Đúng-Sai".`);
+      }
+    });
+
+    // Bộ tách bám sát nội dung PDF (không tự bịa câu hỏi mẫu khi rỗng)
+    function convertChunksToQuestions(chunks) {
+      const out = [];
+      let idSeq = 1;
+      for (const chunk of chunks) {
+        const blocks = chunk.text
+          .split(/(?=(?:Câu|Question)\s*\d+[:.)])/gi)
+          .map((s) => s.trim())
+          .filter(Boolean);
+
+        for (const blk of blocks) {
+          const sourceMatch = blk.match(/\[Nguồn:\s*([^\]]+)\]/);
+          const source = sourceMatch ? sourceMatch[1] : chunk.fileName;
+          const clean = blk.replace(/\[Nguồn:[^\]]+\]/g, "").trim();
+
+          const optA = clean.match(/(?:^|\s)A[.)]\s*([\s\S]*?)(?=(?:\sB[.)])|$)/i);
+          const optB = clean.match(/(?:^|\s)B[.)]\s*([\s\S]*?)(?=(?:\sC[.)])|$)/i);
+          const optC = clean.match(/(?:^|\s)C[.)]\s*([\s\S]*?)(?=(?:\sD[.)])|$)/i);
+          const optD = clean.match(/(?:^|\s)D[.)]\s*([\s\S]*?)(?=(?:\s*(?:Đáp án|Key|Giải thích|Explanation)[:：]|$))/i);
+
+          const ansMatch = clean.match(/(?:Đáp án|Key|Answer)\s*[:：]?\s*([A-D]|Đúng|Sai|True|False)/i);
+          const expMatch = clean.match(/(?:Giải thích|Explanation)\s*[:：]\s*([\s\S]*?)$/i);
+
+          const stem = clean
+            .split(/(?:\sA[.)]|\s*(?:Đáp án|Key|Giải thích|Explanation)[:：])/i)[0]
+            .trim();
+
+          if (!stem) continue;
+
+          if (optA && optB) {
+            const options = [optA[1].trim(), optB[1].trim()];
+            if (optC) options.push(optC[1].trim());
+            if (optD) options.push(optD[1].trim());
+            let correctIndex = 0;
+            if (ansMatch) {
+              const idx = ["A", "B", "C", "D"].indexOf(ansMatch[1].toUpperCase());
+              if (idx >= 0 && idx < options.length) correctIndex = idx;
+            }
+            out.push({
+              id: `q_${idSeq++}`,
+              type: "mcq",
+              source,
+              prompt: stem,
+              options,
+              correctIndex,
+              explanation: expMatch ? expMatch[1].trim() : ""
+            });
+          } else {
+            let correctBool = true;
+            if (ansMatch && /^(sai|false)$/i.test(ansMatch[1])) correctBool = false;
+            out.push({
+              id: `q_${idSeq++}`,
+              type: "tf",
+              source,
+              prompt: stem,
+              options: ["Đúng", "Sai"],
+              correctIndex: correctBool ? 0 : 1,
+              explanation: expMatch ? expMatch[1].trim() : ""
+            });
+          }
+        }
+      }
+      return out;
+    }
+
+    $("parseBtn").addEventListener("click", () => {
+      if (!extractedChunks.length) {
+        setStatus("Chưa có text PDF hợp lệ để chuyển đổi.", true);
+        return;
+      }
+      questions = convertChunksToQuestions(extractedChunks);
+      renderQuestions();
+      setStatus(`Đã tách ${questions.length} câu hỏi bám sát PDF. Hãy kiểm tra đáp án & giải thích trước khi xuất bản.`);
+    });
+
+    $("addManualBtn").addEventListener("click", () => {
+      questions.push({
+        id: `q_${Date.now()}`,
+        type: "mcq",
+        source: "Nhập tay",
+        prompt: "",
+        options: ["", "", "", ""],
+        correctIndex: 0,
+        explanation: ""
+      });
+      renderQuestions();
+    });
+
+    $("clearAllBtn").addEventListener("click", () => {
+      questions = [];
+      renderQuestions();
+    });
+
+    function renderQuestions() {
+      $("qCountLabel").textContent = questions.length;
+      const host = $("questionList");
+      host.innerHTML = "";
+      questions.forEach((q, idx) => {
+        const div = document.createElement("div");
+        div.className = "q-item";
+        const isTf = q.type === "tf";
+        div.innerHTML = `
+          <div class="q-meta">
+            <span><strong>Câu ${idx + 1}</strong> · <span class="badge">${isTf ? "Đúng / Sai" : "Trắc nghiệm"}</span></span>
+            <span>Nguồn: ${escapeHtml(q.source || "")}</span>
+          </div>
+          <label>Nội dung câu hỏi</label>
+          <textarea data-k="prompt">${escapeHtml(q.prompt)}</textarea>
+          ${isTf ? `
+            <label>Đáp án đúng</label>
+            <select data-k="correctIndex">
+              <option value="0" ${q.correctIndex === 0 ? "selected" : ""}>Đúng</option>
+              <option value="1" ${q.correctIndex === 1 ? "selected" : ""}>Sai</option>
+            </select>
+          ` : `
+            <div class="opts">
+              ${[0, 1, 2, 3].map((i) => `
+                <div>
+                  <label>Đáp án ${["A", "B", "C", "D"][i]}</label>
+                  <input type="text" data-opt="${i}" value="${escapeAttr(q.options[i] || "")}" />
+                </div>
+              `).join("")}
+            </div>
+            <label>Đáp án đúng</label>
+            <select data-k="correctIndex">
+              ${["A", "B", "C", "D"].map((lbl, i) => `
+                <option value="${i}" ${q.correctIndex === i ? "selected" : ""}>${lbl}</option>
+              `).join("")}
+            </select>
+          `}
+          <label>Giải thích đáp án (hiển thị cho học viên)</label>
+          <textarea data-k="explanation" style="min-height:60px;">${escapeHtml(q.explanation || "")}</textarea>
+          <div style="margin-top:8px; text-align:right;">
+            <button class="danger" data-del="${idx}">Xóa câu</button>
+          </div>
+        `;
+
+        div.querySelectorAll("textarea[data-k], select[data-k]").forEach((el) => {
+          el.addEventListener("input", () => {
+            const k = el.dataset.k;
+            q[k] = k === "correctIndex" ? Number(el.value) : el.value;
+          });
+          el.addEventListener("change", () => {
+            const k = el.dataset.k;
+            q[k] = k === "correctIndex" ? Number(el.value) : el.value;
+          });
+        });
+
+        div.querySelectorAll("input[data-opt]").forEach((inp) => {
+          inp.addEventListener("input", () => {
+            const i = Number(inp.dataset.opt);
+            q.options[i] = inp.value;
+          });
+        });
+
+        div.querySelector("[data-del]").addEventListener("click", () => {
+          questions.splice(idx, 1);
+          renderQuestions();
+        });
+
+        host.appendChild(div);
+      });
+    }
+
+    function buildBundle() {
+      return {
+        title: $("examTitle").value.trim() || "Bộ đề ôn tập",
+        updatedAt: new Date().toISOString(),
+        config: {
+          questionCount: Math.max(0, Number($("questionCount").value) || 0),
+          durationMinutes: Math.max(1, Number($("durationMinutes").value) || 30),
+          shuffleQuestions: $("shuffleQuestions").checked,
+          shuffleOptions: $("shuffleOptions").checked
+        },
+        theme: {
+          primary: $("primaryColor").value,
+          bg: $("bgColor").value
+        },
+        questions
+      };
+    }
+
+    $("publishBtn").addEventListener("click", () => {
+      const bundle = buildBundle();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(bundle));
+      alert(`Đã xuất bản "${bundle.title}" (${bundle.questions.length} câu) cho trang Học viên.`);
+    });
+
+    $("exportJsonBtn").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(buildBundle(), null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "bo-de-trac-nghiem.json";
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    $("importJsonBtn").addEventListener("click", () => $("jsonFileInput").click());
+    $("jsonFileInput").addEventListener("change", async (e) => {
+      const f = e.target.files?.[0];
+      if (!f) return;
+      const data = JSON.parse(await f.text());
+      $("examTitle").value = data.title || "Bộ đề ôn tập";
+      $("questionCount").value = data.config?.questionCount ?? 0;
+      $("durationMinutes").value = data.config?.durationMinutes ?? 30;
+      $("shuffleQuestions").checked = Boolean(data.config?.shuffleQuestions);
+      $("shuffleOptions").checked = Boolean(data.config?.shuffleOptions);
+      if (data.theme?.primary) $("primaryColor").value = data.theme.primary;
+      if (data.theme?.bg) $("bgColor").value = data.theme.bg;
+      questions = Array.isArray(data.questions) ? data.questions : [];
+      applyTheme();
+      renderQuestions();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(buildBundle()));
+    });
+
+    $("primaryColor").addEventListener("input", applyTheme);
+    $("bgColor").addEventListener("input", applyTheme);
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+    }
+    function escapeAttr(s) { return escapeHtml(s); }
+
+    // Khôi phục bản đã xuất bản nếu có
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      try {
+        const data = JSON.parse(saved);
+        $("examTitle").value = data.title || "Bộ đề ôn tập";
+        $("questionCount").value = data.config?.questionCount ?? 0;
+        $("durationMinutes").value = data.config?.durationMinutes ?? 30;
+        $("shuffleQuestions").checked = data.config?.shuffleQuestions ?? true;
+        $("shuffleOptions").checked = data.config?.shuffleOptions ?? false;
+        if (data.theme?.primary) $("primaryColor").value = data.theme.primary;
+        if (data.theme?.bg) $("bgColor").value = data.theme.bg;
+        questions = Array.isArray(data.questions) ? data.questions : [];
+        applyTheme();
+        renderQuestions();
+      } catch {}
+    }
+  </script>
+</body>
+</html>
